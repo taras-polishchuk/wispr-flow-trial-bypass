@@ -1,0 +1,81 @@
+                    ┌────────────────────────────────────────┐
+                    │  PHASE A  mail.tm — REST API           │
+                    │  ────────────────────────────────────  │
+                    │  GET  /domains                         │
+                    │  POST /accounts                        │
+                    │  POST /token                           │
+                    └──────────────┬─────────────────────────┘
+                                   │ { email, password, JWT }
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE B  Wispr Flow — POST signup    │
+                    │  ────────────────────────────────────  │
+                    │  POST /api/v1/email/signup             │
+                    │  (no captcha_token required)           │
+                    └──────────────┬─────────────────────────┘
+                                   │ { user_id }
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE C  poll mail.tm inbox          │
+                    │  ────────────────────────────────────  │
+                    │  GET /messages   every 8s             │
+                    │  GET /messages/{id}                    │
+                    │  regex auth/v1/verify?token=           │
+                    │  timeout: 200s (8–16s typical)         │
+                    └──────────────┬─────────────────────────┘
+                                   │ { verify_link }
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE D  Supabase verify callback    │
+                    │  ────────────────────────────────────  │
+                    │  curl -D - to capture Location        │
+                    │  parse access_token + refresh_token   │
+                    │  from URL fragment                     │
+                    └──────────────┬─────────────────────────┘
+                                   │ { access_token, refresh_token }
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE E  POST /email/signin          │
+                    │  ────────────────────────────────────  │
+                    │  returns user_id + canonical tokens   │
+                    │  fallback if verify missing fields    │
+                    └──────────────┬─────────────────────────┘
+                                   │ { access_token, refresh_token, user_id, expires_at }
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE F  write session.json          │
+                    │  ────────────────────────────────────  │
+                    │  key: sb-<project>-auth-token         │
+                    │  value: JSON-encoded Supabase token   │
+                    │  includes user object + expires_at    │
+                    └──────────────┬─────────────────────────┘
+                                   │
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE G  patch config.json           │
+                    │  ────────────────────────────────────  │
+                    │  prefs.user.uuid = new_user_id        │
+                    │  prefs.user.email = new_email         │
+                    │  prefs.user.firstName/lastName        │
+                    │  flowState.user_id = new_user_id      │
+                    │  ── ALL OTHER FIELDS PRESERVED ──     │
+                    └──────────────┬─────────────────────────┘
+                                   │
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE H  restart Wispr Flow          │
+                    │  ────────────────────────────────────  │
+                    │  taskkill /F /IM "Wispr Flow.exe"     │
+                    │  taskkill /F /IM "Wispr Flow Helper"  │
+                    │  sleep 2s                              │
+                    │  PowerShell Start-Process <EXE>       │
+                    └──────────────┬─────────────────────────┘
+                                   │ app starts, reads session.json
+                                   ▼
+                    ┌────────────────────────────────────────┐
+                    │  PHASE I  verify via Sentry scope     │
+                    │  ────────────────────────────────────  │
+                    │  wait 8s for app init                 │
+                    │  read sentry/scope_v3.json            │
+                    │  confirm scope.user.id == new_user_id │
+                    └────────────────────────────────────────┘
